@@ -1,0 +1,484 @@
+<!-- /public/tile_selection_form.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tile Selection Form</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1100px; margin: 20px auto; background: #fafafa; padding: 20px; border-radius: 8px; }
+    h1, h2, h3 { margin-bottom: 8px; }
+    .section { background: #fff; border: 1px solid #ddd; padding: 16px; margin-bottom: 25px; border-radius: 6px; }
+    .row { display: flex; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+    .row input { padding: 6px; }
+    label { display: block; font-weight: bold; margin-bottom: 4px; }
+    input[type="number"], input[type="text"] { width: 160px; }
+    .btn { padding: 6px 14px; background: #007bff; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .btn:hover { background: #0056b3; }
+    .small-btn { background: #444; padding: 4px 10px; color: #fff; border-radius: 4px; cursor: pointer; border: none; }
+    .delete-btn { background: #b30000; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+    /* Sticky Order Details + Live Summary */
+    #orderSticky { position: sticky; top: 0; z-index: 1001; }
+    #orderSticky .section { margin-bottom: 10px; }
+    #stickyWrapper { position: sticky; top: var(--sticky-top, 0px); z-index: 1000; padding-bottom: 10px; }
+
+    #summaryBox { border: 2px solid #007bff; padding: 12px; background: #eef5ff; border-radius: 6px; font-size: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+    #validationErrors { margin-top: 10px; color: #b30000; font-weight: bold; white-space: pre-line; }
+
+    /* Two-column summary grid */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+      align-items: baseline;
+    }
+    .metric { display: flex; justify-content: space-between; gap: 10px; line-height: 1.2; background: rgba(255,255,255,.45); padding: 6px 8px; border-radius: 6px; }
+    .metric b { font-weight: 600; }
+    .metric .value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (max-width: 720px) { .summary-grid { grid-template-columns: 1fr; } }
+
+    /* Options: 4-column grid */
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0,1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    @media (max-width: 980px) { .options-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+    @media (max-width: 640px) { .options-grid { grid-template-columns: 1fr; } }
+    .option-card {
+      background: rgba(255,255,255,.6);
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      line-height: 1.25;
+      font-size: 14px;
+    }
+    .option-card h4 { margin: 0 0 6px 0; font-size: 14px; }
+
+    /* Progress Bar */
+    #progressContainer { width: 100%; height: 12px; background: #ddd; border-radius: 8px; overflow: hidden; margin-top: 8px; }
+    #progressBar { height: 100%; width: 0%; background: blue; transition: width .25s ease, background .2s ease; }
+  </style>
+</head>
+<body>
+  <h1>Tile Selection Input</h1>
+
+  <!-- STICKY ORDER INFO -->
+  <div id="orderSticky" aria-live="polite">
+    <div class="section" aria-labelledby="order-details-h">
+      <h2 id="order-details-h">Order Details</h2>
+      <form id="orderForm" action="/process" method="POST" novalidate>
+        <div class="row">
+          <div>
+            <label for="shipment_number">Shipment / Order Number</label>
+            <input id="shipment_number" type="text" name="shipment_number" placeholder="Order Number" autocomplete="off" />
+          </div>
+          <div>
+            <label for="sku">SKU (optional)</label>
+            <input id="sku" type="text" name="sku" placeholder="SKU" autocomplete="off" />
+          </div>
+          <div>
+            <label for="m2_needed">Order m² Needed</label>
+            <input id="m2_needed" type="number" step="0.001" min="0.001" name="m2_ordered" required />
+          </div>
+          <div>
+            <label for="tile_width">Tile Width (m)</label>
+            <input id="tile_width" type="number" step="0.001" min="0.001" name="tile_width" required />
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- STICKY LIVE SUMMARY -->
+  <div id="stickyWrapper" aria-live="polite">
+    <div class="section">
+      <h2>Live Summary</h2>
+      <div id="summaryBox">Loading…</div>
+      <div id="progressContainer"><div id="progressBar" role="progressbar" aria-valuemin="0" aria-valuemax="130" aria-valuenow="0"></div></div>
+      <div id="validationErrors" aria-atomic="true"></div>
+    </div>
+  </div>
+
+  <!-- FULL CRATES -->
+  <div class="section" aria-labelledby="full-crates-h">
+    <h2 id="full-crates-h">Full Crates</h2>
+    <div id="crate_container">
+      <div class="row crate-row">
+        <div>
+          <label class="sr-only" for="crate_m2_0">m² per crate</label>
+          <input id="crate_m2_0" type="number" step="0.001" min="0" name="crate_m2[]" placeholder="m² per crate" form="orderForm" />
+        </div>
+        <div>
+          <label class="sr-only" for="crate_qty_0">Qty</label>
+          <input id="crate_qty_0" type="number" step="1" min="0" name="crate_quantity[]" placeholder="Qty" form="orderForm" />
+        </div>
+        <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+      </div>
+    </div>
+    <button type="button" class="btn" id="addCrateBtn">Add Crate Row</button>
+  </div>
+
+  <!-- LOOSE TILES -->
+  <div class="section" aria-labelledby="loose-tiles-h">
+    <h2 id="loose-tiles-h">Individual Tiles From Crates</h2>
+    <div id="loose_container">
+      <div class="row loose-row">
+        <div>
+          <label class="sr-only" for="loose_len_0">Length (m)</label>
+          <input id="loose_len_0" type="number" step="0.001" min="0" name="tile_length[]" placeholder="Length (m)" form="orderForm" />
+        </div>
+        <div>
+          <label class="sr-only" for="loose_qty_0">Qty</label>
+          <input id="loose_qty_0" type="number" step="1" min="0" name="tile_quantity[]" placeholder="Qty" form="orderForm" />
+        </div>
+        <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+      </div>
+    </div>
+    <button type="button" class="btn" id="addLooseBtn">Add Loose Tile Row</button>
+  </div>
+
+  <!-- STACKED PALLETS -->
+  <div class="section" aria-labelledby="pallets-h">
+    <h2 id="pallets-h">Individual Tiles From Stacked Horizontal Pallets (add in layer order top to bottom)</h2>
+    <div id="pallet_container"></div>
+    <button type="button" class="btn" id="addPalletBtn">Add New Pallet</button>
+  </div>
+
+  <!-- SELECTION MODE -->
+  <div class="section" aria-labelledby="sel-mode-h">
+    <h2 id="sel-mode-h">Selection Mode (used only when no pallets entered)</h2>
+    <label><input type="radio" name="mix_mode" value="auto" checked form="orderForm" /> Auto (Best Fit)</label><br />
+    <label><input type="radio" name="mix_mode" value="balanced" form="orderForm" /> Balanced Mix</label>
+  </div>
+
+  <!-- SUBMIT -->
+  <div class="section">
+    <button type="submit" class="btn" style="font-size:16px;" form="orderForm">Generate Pick Sheet PDF</button>
+  </div>
+
+  <script>
+    // Utilities
+    const num = v => { const n = typeof v === "number" ? v : parseFloat(v); return Number.isFinite(n) ? n : 0; };
+    const valuesByName = name => Array.from(document.getElementsByName(name)).map(e => num(e.value));
+    const sumProduct = (a, b) => a.reduce((t, v, i) => t + v * (b[i] || 0), 0);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const debounce = (fn, ms=120) => { let t; return (...args)=>{ clearTimeout(t); t=setTimeout(()=>fn(...args), ms); }; };
+
+    // DOM refs
+    const form = document.getElementById("orderForm");
+    const summaryBox = document.getElementById("summaryBox");
+    const progressBar = document.getElementById("progressBar");
+    const errorsBox = document.getElementById("validationErrors");
+    const crateContainer = document.getElementById("crate_container");
+    const looseContainer = document.getElementById("loose_container");
+    const palletContainer = document.getElementById("pallet_container");
+    const orderSticky = document.getElementById("orderSticky");
+
+    function updateStickyOffsets() {
+      const h = orderSticky?.offsetHeight || 0;
+      document.documentElement.style.setProperty("--sticky-top", `${h + 8}px`);
+    }
+
+    let palletIndex = 0;
+
+    // Row factories
+    function crateRow() {
+      const idx = crateContainer.querySelectorAll(".crate-row").length;
+      const row = document.createElement("div");
+      row.className = "row crate-row";
+      row.innerHTML = `
+        <div>
+          <label class="sr-only" for="crate_m2_${idx}">m² per crate</label>
+          <input id="crate_m2_${idx}" type="number" step="0.001" min="0" name="crate_m2[]" placeholder="m² per crate" form="orderForm" />
+        </div>
+        <div>
+          <label class="sr-only" for="crate_qty_${idx}">Qty</label>
+          <input id="crate_qty_${idx}" type="number" step="1" min="0" name="crate_quantity[]" placeholder="Qty" form="orderForm" />
+        </div>
+        <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+      `;
+      return row;
+    }
+    function looseRow() {
+      const idx = looseContainer.querySelectorAll(".loose-row").length;
+      const row = document.createElement("div");
+      row.className = "row loose-row";
+      row.innerHTML = `
+        <div>
+          <label class="sr-only" for="loose_len_${idx}">Length (m)</label>
+          <input id="loose_len_${idx}" type="number" step="0.001" min="0" name="tile_length[]" placeholder="Length (m)" form="orderForm" />
+        </div>
+        <div>
+          <label class="sr-only" for="loose_qty_${idx}">Qty</label>
+          <input id="loose_qty_${idx}" type="number" step="1" min="0" name="tile_quantity[]" placeholder="Qty" form="orderForm" />
+        </div>
+        <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+      `;
+      return row;
+    }
+    function palletBlock(i) {
+      const wrap = document.createElement("div");
+      wrap.className = "section";
+      wrap.style.background = "#eef5ff";
+      wrap.dataset.pallet = String(i);
+      wrap.innerHTML = `
+        <h3>Pallet ${i + 1}</h3>
+        <div id="pallet_${i}_rows">
+          <div class="row">
+            <div>
+              <label class="sr-only" for="p${i}_len_0">Length (m)</label>
+              <input id="p${i}_len_0" type="number" step="0.001" min="0" name="pallet_${i}_length[]" placeholder="Length (m)" form="orderForm" />
+            </div>
+            <div>
+              <label class="sr-only" for="p${i}_qty_0">Qty</label>
+              <input id="p${i}_qty_0" type="number" step="1" min="0" name="pallet_${i}_qty[]" placeholder="Qty" form="orderForm" />
+            </div>
+            <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+          </div>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button type="button" class="small-btn" data-action="add-layer" data-pallet="${i}">Add Layer</button>
+          <button type="button" class="small-btn delete-btn" data-action="remove-pallet" data-pallet="${i}">Remove Pallet</button>
+        </div>
+      `;
+      return wrap;
+    }
+    function palletRow(i) {
+      const rows = document.getElementById(`pallet_${i}_rows`);
+      const idx = rows ? rows.querySelectorAll(".row").length : 0;
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `
+        <div>
+          <label class="sr-only" for="p${i}_len_${idx}">Length (m)</label>
+          <input id="p${i}_len_${idx}" type="number" step="0.001" min="0" name="pallet_${i}_length[]" placeholder="Length (m)" form="orderForm" />
+        </div>
+        <div>
+          <label class="sr-only" for="p${i}_qty_${idx}">Qty</label>
+          <input id="p${i}_qty_${idx}" type="number" step="1" min="0" name="pallet_${i}_qty[]" placeholder="Qty" form="orderForm" />
+        </div>
+        <button type="button" class="small-btn delete-btn" data-action="remove-row" aria-label="Remove row">×</button>
+      `;
+      return row;
+    }
+
+    // Events
+    document.getElementById("addCrateBtn").addEventListener("click", () => { crateContainer.appendChild(crateRow()); update(); });
+    document.getElementById("addLooseBtn").addEventListener("click", () => { looseContainer.appendChild(looseRow()); update(); });
+    document.getElementById("addPalletBtn").addEventListener("click", () => {
+      palletContainer.appendChild(palletBlock(palletIndex));
+      palletIndex += 1;
+      update();
+    });
+    document.body.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const act = btn.dataset.action;
+      if (act === "remove-row") { btn.closest(".row")?.remove(); update(); }
+      else if (act === "remove-pallet") { btn.closest(".section")?.remove(); update(); }
+      else if (act === "add-layer") { const p = Number(btn.dataset.pallet); document.getElementById(`pallet_${p}_rows`)?.appendChild(palletRow(p)); update(); }
+    });
+
+    // Compute
+    function compute() {
+      const tileWidth = num(document.getElementById("tile_width")?.value);
+      const required = num(document.getElementById("m2_needed")?.value);
+      const errors = [];
+      if (tileWidth <= 0) errors.push("Tile width must be > 0.");
+      if (required <= 0) errors.push("Order m² must be > 0.");
+
+      const cm2 = valuesByName("crate_m2[]");
+      const cqty = valuesByName("crate_quantity[]");
+      const m2_crates = sumProduct(cm2, cqty);
+
+      const loose_len = valuesByName("tile_length[]").filter(v => v > 0);
+      const loose_qty = valuesByName("tile_quantity[]");
+      const m2_loose = loose_len.reduce((t, L, i) => t + L * tileWidth * (loose_qty[i] || 0), 0);
+
+      let m2_stack = 0;
+      const allPalletLengths = [];
+      for (let p = 0; p < palletIndex; p++) {
+        const len = valuesByName(`pallet_${p}_length[]`).filter(v => v > 0);
+        const qty = valuesByName(`pallet_${p}_qty[]`);
+        if (len.length || qty.length) {
+          m2_stack += len.reduce((t, L, i) => t + L * tileWidth * (qty[i] || 0), 0);
+          allPalletLengths.push(...len);
+        }
+      }
+
+      const total = m2_crates + m2_loose + m2_stack;
+      const shortfall = Math.max(0, required - total);
+      const oversupply = Math.max(0, total - required);
+
+      return { tileWidth, required, errors, m2_crates, m2_loose, m2_stack, total, shortfall, oversupply, loose_len, allPalletLengths };
+    }
+
+    // Suggestions split into 4 parts (A–D)
+    function suggestParts({ shortfall, tileWidth, loose_len, allPalletLengths }) {
+      if (shortfall <= 0 || tileWidth <= 0) return { shortfallText: "", parts: [] };
+      const allLengths = [...new Set([...loose_len, ...allPalletLengths].filter(v => v > 0))].sort((a,b)=>b-a);
+      if (allLengths.length === 0) {
+        return { shortfallText: `<b>⚠ Shortfall:</b> ${shortfall.toFixed(3)} m²`, parts: [{ title: "Suggestion", body: "Add tile lengths before suggestions can be made." }] };
+      }
+      const area = L => L * tileWidth;
+      const unique = allLengths;
+
+      // A — Longest only
+      const longest = unique[0];
+      const longA = area(longest);
+      const qtyA = Math.ceil(shortfall / longA);
+      const A = {
+        title: "Option A — Longest Only",
+        body: `Add ${qtyA} × ${longest.toFixed(3)} m<br>Oversupply: ${(qtyA * longA - shortfall).toFixed(3)} m²`
+      };
+
+      // B — Best two-length mix
+      let bestMix = null;
+      for (let i = 0; i < unique.length; i++) {
+        for (let j = i + 1; j < unique.length; j++) {
+          const L1 = unique[i], L2 = unique[j];
+          const M1 = area(L1), M2 = area(L2);
+          const maxCount = Math.ceil(shortfall / Math.min(M1, M2)) + 3;
+          for (let x = 0; x <= maxCount; x++) {
+            const need = shortfall - x * M1;
+            const y0 = Math.max(0, Math.ceil(need / M2));
+            for (let y = Math.max(0, y0 - 2); y <= y0 + 2; y++) {
+              const sum = x * M1 + y * M2;
+              if (sum >= shortfall) {
+                const overs = sum - shortfall;
+                if (!bestMix || overs < bestMix.overs) bestMix = { L1, L2, x, y, overs };
+                if (overs === 0) break;
+              }
+            }
+          }
+        }
+      }
+      const B = bestMix ? {
+        title: "Option B — Two-Length Mix",
+        body: `Add ${bestMix.x} × ${bestMix.L1.toFixed(3)} m<br>Add ${bestMix.y} × ${bestMix.L2.toFixed(3)} m<br>Oversupply: ${bestMix.overs.toFixed(3)} m²`
+      } : null;
+
+      // C — Near-exact DP (≤0.1%)
+      let C = null;
+      {
+        const tol = shortfall * 0.001;
+        const lens = unique.map(L => ({ L, mm: Math.max(1, Math.round(area(L) * 1000)) }));
+        const target = Math.max(1, Math.round(shortfall * 1000));
+        const cap = target + Math.max(1, Math.round(tol * 1000));
+        const INF = 1e9;
+        const dp = new Array(cap + 1).fill(INF);
+        const prev = new Array(cap + 1).fill(-1);
+        const used = new Array(cap + 1).fill(-1);
+        dp[0] = 0;
+        for (let s = 0; s <= cap; s++) {
+          if (dp[s] === INF) continue;
+          for (let k = 0; k < lens.length; k++) {
+            const nxt = s + lens[k].mm;
+            if (nxt <= cap && dp[s] + 1 < dp[nxt]) {
+              dp[nxt] = dp[s] + 1; prev[nxt] = s; used[nxt] = k;
+            }
+          }
+        }
+        let bestS = -1, bestOvers = Infinity, bestTiles = Infinity;
+        for (let s = target; s <= cap; s++) {
+          if (dp[s] === INF) continue;
+          const overs = (s - target) / 1000;
+          if (overs < bestOvers - 1e-9 || (Math.abs(overs - bestOvers) < 1e-9 && dp[s] < bestTiles)) {
+            bestOvers = overs; bestTiles = dp[s]; bestS = s;
+          }
+        }
+        if (bestS !== -1) {
+          const counts = new Map();
+          let cur = bestS;
+          while (cur > 0 && used[cur] !== -1) {
+            const k = used[cur]; const L = lens[k].L;
+            counts.set(L, (counts.get(L) || 0) + 1);
+            cur = prev[cur];
+          }
+          const lines = Array.from(counts.entries()).sort((a,b)=>b[0]-a[0]).map(([L,n])=>`Add ${n} × ${L.toFixed(3)} m`).join("<br>");
+          C = { title: "Option C — Near-Exact (≤0.1%)", body: `${lines}<br>Oversupply: ${bestOvers.toFixed(3)} m²` };
+        }
+      }
+
+      // D — Greedy multi-length
+      let remaining = shortfall;
+      const greedy = new Map();
+      for (const L of unique) {
+        const cnt = Math.floor(remaining / area(L));
+        if (cnt > 0) greedy.set(L, cnt);
+        remaining -= cnt * area(L);
+      }
+      if (remaining > 0 && unique.length) {
+        const smallest = unique[unique.length - 1];
+        greedy.set(smallest, (greedy.get(smallest) || 0) + 1);
+      }
+      const D = {
+        title: "Option D — Greedy Mix",
+        body: (Array.from(greedy.entries()).filter(([,n])=>n>0).map(([L,n])=>`Add ${n} × ${L.toFixed(3)} m`).join("<br>")) || "—"
+      };
+
+      const parts = [A, B, C, D].filter(Boolean);
+      return { shortfallText: `<b>⚠ Shortfall:</b> ${shortfall.toFixed(3)} m²`, parts };
+    }
+
+    // UI update
+    function update() {
+      const { tileWidth, required, errors, m2_crates, m2_loose, m2_stack, total, shortfall, oversupply, loose_len, allPalletLengths } = compute();
+
+      const pct = required > 0 ? (total / required) * 100 : 0;
+      const shownPct = clamp(pct, 0, 130);
+      progressBar.style.width = `${shownPct}%`;
+      progressBar.setAttribute("aria-valuenow", shownPct.toFixed(1));
+      progressBar.style.background =
+        pct < 70 ? "blue" :
+        pct < 100 ? "orange" :
+        pct <= 110 ? "green" : "red";
+
+      let optionsHTML = "";
+      if (shortfall > 0) {
+        const { shortfallText, parts } = suggestParts({ shortfall, tileWidth, loose_len, allPalletLengths });
+        const cards = parts.map(p => `<div class="option-card"><h4>${p.title}</h4>${p.body}</div>`).join("");
+        optionsHTML = `
+          <hr>
+          <div>${shortfallText}</div>
+          <div class="options-grid">${cards}</div>
+        `;
+      }
+
+      summaryBox.innerHTML = `
+        <div class="summary-grid" role="table" aria-label="Live totals">
+          <div class="metric" role="row"><b role="cell">From Full Crates</b><span class="value" role="cell">${m2_crates.toFixed(3)} m²</span></div>
+          <div class="metric" role="row"><b role="cell">From Individual Tiles From Crates</b><span class="value" role="cell">${m2_loose.toFixed(3)} m²</span></div>
+          <div class="metric" role="row"><b role="cell">Individual Tiles From Stacked Horizontal Pallets</b><span class="value" role="cell">${m2_stack.toFixed(3)} m²</span></div>
+          <div class="metric" role="row"><b role="cell">Total Available</b><span class="value" role="cell">${total.toFixed(3)} m²</span></div>
+          <div class="metric" role="row"><b role="cell">Order Required</b><span class="value" role="cell">${required.toFixed(3)} m²</span></div>
+          <div class="metric" role="row"><b role="cell">${shortfall > 0 ? "Remaining Needed" : "Oversupply"}</b><span class="value" role="cell">${(shortfall > 0 ? shortfall : oversupply).toFixed(3)} m²</span></div>
+        </div>
+        ${optionsHTML}
+      `;
+
+      errorsBox.textContent = errors.join("\n");
+      updateStickyOffsets();
+      return errors;
+    }
+    const updateDebounced = debounce(update, 80);
+
+    document.addEventListener("input", updateDebounced);
+    document.addEventListener("change", updateDebounced);
+    form.addEventListener("submit", (e) => {
+      const errs = update();
+      if (errs.length > 0) {
+        e.preventDefault();
+        alert("Please fix validation errors before submitting.");
+      }
+    });
+
+    window.addEventListener("DOMContentLoaded", () => { update(); updateStickyOffsets(); });
+    window.addEventListener("resize", debounce(updateStickyOffsets, 100));
+  </script>
+</body>
+</html>
